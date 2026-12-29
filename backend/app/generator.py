@@ -79,7 +79,7 @@ def llm_enabled() -> bool:
     return bool(settings.llm_api_key and settings.llm_model)
 
 
-def answer_question(question: str, schema_context: str, allowed_tables: list[str], row_limit: int,
+def answer_question(question: str, schema_context: str, allowed_tables: dict[str, list[str]], row_limit: int,
                     run: Callable[[str], list[dict]], allow_rules: bool = True,
                     attempts: list[dict] | None = None) -> Answer:
     """Answer with the AI model while today's quota lasts, otherwise with the demo rules.
@@ -110,7 +110,7 @@ def answer_question(question: str, schema_context: str, allowed_tables: list[str
     return Answer("rules", sql=sql, rows=run(sql), explanation=explanation)
 
 
-def _model_answer(question: str, schema_context: str, allowed_tables: list[str], row_limit: int,
+def _model_answer(question: str, schema_context: str, allowed_tables: dict[str, list[str]], row_limit: int,
                   run: Callable[[str], list[dict]], attempts: list[dict]) -> Answer:
     today = datetime.now(timezone.utc).date().isoformat()
     messages = [{"role": "system", "content": _SYSTEM_PROMPT},

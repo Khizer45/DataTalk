@@ -1,6 +1,7 @@
 from sqlalchemy.exc import DBAPIError
 
 from .config import settings
+from .safety import UnknownNameError
 
 # SQLSTATE codes → (HTTP status, message safe to show users). Driver text, SQL and schema details stay in the logs.
 _KNOWN_ERRORS = {
@@ -33,7 +34,7 @@ def fixable_by_model(exc: Exception) -> str | None:
 
 
 def describe_database_error(exc: Exception) -> tuple[int, str]:
-    code = _sqlstate(exc)
+    code = exc.sqlstate if isinstance(exc, UnknownNameError) else _sqlstate(exc)
     if code in _KNOWN_ERRORS:
         return _KNOWN_ERRORS[code]
     if code == "57014":

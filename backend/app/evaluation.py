@@ -25,8 +25,8 @@ from .config import settings
 from .database import execute_read_query
 from .generator import LLMError, answer_question, llm_enabled
 from .rules import UnsupportedQuestionError
-from .safety import UnsafeQueryError, validate_read_query
-from .schema_info import describe_schema, get_table_row_counts, get_tables
+from .safety import UnknownNameError, UnsafeQueryError, validate_read_query
+from .schema_info import columns_by_table, describe_schema, get_table_row_counts, get_tables
 
 EVAL_DIR = Path(__file__).resolve().parent.parent / "eval"
 ROW_LIMIT = 1000
@@ -80,11 +80,11 @@ def results_match(actual: list[dict], expected: list[dict], order_matters: bool 
     return got == want if order_matters else sorted(got, key=repr) == sorted(want, key=repr)
 
 
-def _run_reference(sql: str, allowed: list[str]) -> list[dict]:
+def _run_reference(sql: str, allowed: dict[str, list[str]]) -> list[dict]:
     return execute_read_query(validate_read_query(sql, allowed, ROW_LIMIT))
 
 
-def run_case(case: dict, schema: str, allowed: list[str]) -> dict:
+def run_case(case: dict, schema: str, allowed: dict[str, list[str]]) -> dict:
     # attempts gets one {"sql", "problem"} entry per model call, so a retry and what prompted it show in the report.
     record = {"id": case["id"], "category": case["category"], "question": case["question"],
               "expected": case["expected"], "generator": None, "sql": None, "assumptions": [], "attempts": [],
@@ -95,6 +95,8 @@ def run_case(case: dict, schema: str, allowed: list[str]) -> dict:
                                  attempts=record["attempts"])
     except UnsupportedQuestionError:
         outcome = "declined"
+    except UnknownNameError as exc:  # a mistake, not a refusal: counted like PostgreSQL's error for it
+        outcome, record["detail"] = "execution_error", str(exc)
     except UnsafeQueryError as exc:
         outcome, record["detail"] = "rejected", str(exc)
     except LLMError as exc:
@@ -157,13 +159,13 @@ def summarize(results: list[dict]) -> dict:
 
 
 def run_evaluation(cases: list[dict]) -> dict:
-    allowed = [table["name"] for table in get_tables()]
+    allowed = columns_by_table(get_tables())
     schema = describe_schema("basic")
     results = [run_case(case, schema, allowed) for case in cases]
     return {
         "run_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "mode": f"llm:{settings.llm_model}" if llm_enabled() else "rules",
-        "dataset_rows": get_table_row_counts(allowed),
+        "dataset_rows": get_table_row_counts(list(allowed)),
         "summary": summarize(results),
         "results": results,
     }

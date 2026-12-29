@@ -70,6 +70,11 @@ def _read_tables() -> list[dict]:
     return tables
 
 
+def columns_by_table(tables: list[dict]) -> dict[str, list[str]]:
+    """The form in which the SQL validator takes the tables a question may use."""
+    return {table["name"]: [column["name"] for column in table["columns"]] for table in tables}
+
+
 def get_table_row_counts(table_names: list[str]) -> dict[str, int]:
     def count() -> dict[str, int]:
         with get_engine().connect() as connection:

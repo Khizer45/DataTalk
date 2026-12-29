@@ -22,9 +22,9 @@ from .errors import describe_database_error
 from .generator import LLMError, answer_question, llm_enabled
 from .limits import RateLimiter
 from .rules import SAMPLE_QUESTIONS, UnsupportedQuestionError
-from .safety import UnsafeQueryError
+from .safety import UnknownNameError, UnsafeQueryError
 from . import sources
-from .schema_info import describe_schema, get_definitions, get_table_row_counts, get_tables
+from .schema_info import columns_by_table, describe_schema, get_definitions, get_table_row_counts, get_tables
 from .schemas import QueryRequest
 from .seed import DATASET_INFO
 
@@ -233,14 +233,15 @@ def query(payload: QueryRequest, request: Request, x_dataset_token: str = Header
     # questions about either may only touch that source's own tables, found through its own schema.
     if payload.dataset_id:
         dataset = _require_dataset(payload.dataset_id, x_dataset_token)
-        kind, name, context, allowed = "upload", dataset["name"], schema_text(dataset), [dataset["table_name"]]
+        kind, name, context, allowed = "upload", dataset["name"], schema_text(dataset), {
+            dataset["table_name"]: [column["name"] for column in dataset["columns"]]}
         search_path, engine = UPLOADS_SCHEMA, None
     elif payload.source_id:
         source, tables = _require_source(payload.source_id, x_source_key)
-        kind, name, context, allowed = "database", source.label, sources.schema_text(tables), [t["name"] for t in tables]
+        kind, name, context, allowed = "database", source.label, sources.schema_text(tables), columns_by_table(tables)
         search_path, engine = source.schema, source.engine
     else:
-        kind, name, context, allowed = "demo", None, describe_schema("basic"), [t["name"] for t in get_tables()]
+        kind, name, context, allowed = "demo", None, describe_schema("basic"), columns_by_table(get_tables())
         search_path, engine = None, None
 
     def run(sql: str) -> list[dict]:
@@ -258,6 +259,10 @@ def query(payload: QueryRequest, request: Request, x_dataset_token: str = Header
                                  attempts=attempts)
     except UnsupportedQuestionError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except UnknownNameError as exc:
+        logger.warning("unknown name request_id=%s reason=%s model_calls=%d", request_id, exc, len(attempts))
+        status, message = describe_database_error(exc)
+        raise HTTPException(status_code=status, detail=f"{message} (reference {request_id})") from exc
     except UnsafeQueryError as exc:
         logger.warning("rejected query request_id=%s reason=%s model_calls=%d", request_id, exc, len(attempts))
         raise HTTPException(status_code=400, detail=str(exc)) from exc

@@ -7,7 +7,7 @@ from app.schema_info import describe_schema, get_tables, load_business_context
 
 import app.models  # noqa: F401  (registers the tables on Base.metadata)
 
-TABLES = ["customers", "products", "orders", "order_items"]
+TABLES = {table.name: [column.name for column in table.columns] for table in Base.metadata.sorted_tables}
 
 
 def _normalize(text: str) -> str:

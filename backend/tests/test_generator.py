@@ -14,10 +14,11 @@ from sqlalchemy.exc import DBAPIError
 from app import generator
 from app.generator import LLMError, ReplyFormatError, answer_question, parse_reply
 from app.limits import DailyQuota
+from app.models import Base
 from app.rules import UnsupportedQuestionError
 from app.safety import UnsafeQueryError
 
-TABLES = ["customers", "products", "orders", "order_items"]
+TABLES = {table.name: [column.name for column in table.columns] for table in Base.metadata.sorted_tables}
 SCHEMA = "orders(id, customer_id, order_date, status, total_amount)\ncustomers(id, name, country)"
 TOP_CUSTOMERS = {"clarification": {
     "question": "Should customers be ranked by revenue or by number of orders?",
@@ -186,12 +187,22 @@ def test_an_unknown_column_is_retried_with_postgresqls_message(model):
             '"orders.total_amount".') in model.calls[1][3]["content"]
 
 
-def test_a_missing_from_entry_is_retried(model):
-    model["Revenue by country?"] = ["SELECT c.country, SUM(o.total_amount) FROM orders o GROUP BY c.country",
-                                    "SELECT country FROM customers"]
+def test_a_missing_table_is_retried(model):
+    model["Revenue by country?"] = ["SELECT SUM(total_amount) FROM orders", "SELECT country FROM customers"]
     run = Runner(database_error("42P01"))  # no message from the driver: a plain description is sent instead
     assert ask("Revenue by country?", run).rows == [{"n": 7}]
     assert "PostgreSQL error: a table in the query does not exist or is missing from FROM." in model.calls[1][3]["content"]
+
+
+@pytest.mark.parametrize("sql, reason", [
+    ("SELECT c.country FROM orders o", "The column c.country cannot be used: c is missing from FROM."),
+    ("SELECT p.title FROM products p", "The column p.title does not exist. The columns of p are: id, name, category, unit_price."),
+])
+def test_a_wrong_column_is_caught_before_the_database_and_retried(model, sql, reason):
+    model["Revenue by country?"] = [sql, "SELECT country FROM customers"]
+    run = Runner()
+    assert ask("Revenue by country?", run).rows == [{"n": 7}]
+    assert len(run.sql) == 1 and reason in model.calls[1][3]["content"]
 
 
 @pytest.mark.parametrize("sqlstate", ["57014", "42883", "22012", "42501"])

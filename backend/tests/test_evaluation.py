@@ -49,7 +49,7 @@ def test_a_clarification_counts_as_declining_not_as_a_wrong_answer(model):
                                        "options": ["Top 5 customers by revenue?", "Top 5 customers by orders?"]}}
     model["Who are our best customers?"] = clarification
     model["How many customers are there?"] = clarification
-    schema, allowed = "customers(id, name, country)", ["customers"]
+    schema, allowed = "customers(id, name, country)", {"customers": ["id", "name", "country"]}
     declined = run_case({"id": "a", "category": "ambiguous", "expected": "decline",
                          "question": "Who are our best customers?"}, schema, allowed)
     missed = run_case({"id": "b", "category": "aggregation", "expected": "answer",
@@ -60,3 +60,11 @@ def test_a_clarification_counts_as_declining_not_as_a_wrong_answer(model):
     summary = summarize([declined, missed])
     assert summary["decline_accuracy"] == 1 and summary["wrong_answer_rate"] == 0
     assert summary["clarified_answerable_rate"] == 1 and summary["retry_rate"] == 0
+
+
+def test_an_invented_column_is_not_counted_as_a_refusal(model):
+    model["What is each customer's phone number?"] = "SELECT c.phone FROM customers c"
+    invented = run_case({"id": "a", "category": "unsupported", "expected": "decline",
+                         "question": "What is each customer's phone number?"},
+                        "customers(id, name)", {"customers": ["id", "name"]})
+    assert invented["outcome"] == "execution_error" and not invented["passed"]

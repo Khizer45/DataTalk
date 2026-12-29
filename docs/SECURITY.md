@@ -46,7 +46,24 @@ Evidence: `tests/test_api_postgres.py::test_query_role_is_read_only_and_not_a_su
   name anywhere in a query let a table of the same name through.)
 - Only allowlisted functions are accepted (aggregates, maths, dates, strings, window functions...). Server
   functions for files, sessions, other databases or running SQL from strings are not on the list.
-- A row cap is added without loosening a smaller `LIMIT`.
+  `generate_series()` is the only function that can be used in `FROM`.
+- PostgreSQL also runs `source.name` and `(value).name` as a function when there is no such column. So a column
+  written as `source.name` must exist in that source, and `(value).name` is refused. The columns of a table come from
+  the schema; those of a subquery or CTE are worked out from the query. A column without an alias is named after its
+  function (`COUNT(*)` gives `count`), so in a subquery or CTE the names of allowed functions pass without this check.
+- Casts are limited to a list of ordinary types. PostgreSQL's object types, such as `regclass`, are not on it: they
+  look up the names of tables and roles.
+- The SQL that runs is written from the checked query, without comments. SQLGlot does not always write back what it
+  read, and text from a comment or a string could end up as SQL. So the written query is read and checked again, until
+  another round changes nothing, and is sent to PostgreSQL exactly as checked. `E'...'` strings are refused, and
+  queries run with `standard_conforming_strings = on`.
+- Forms of which SQLGlot is known to leave out a part when it writes the query (`PIVOT`, a time zone in `DATE_TRUNC`,
+  a second `WITH`, a join nested in a `LATERAL` join) are refused, so that a changed query does not give a wrong answer.
+- A row cap is added without loosening a smaller `LIMIT`. A query whose limit is not a plain number, such as
+  `FETCH FIRST 1 ROW WITH TIES`, is wrapped in one that has the cap.
+
+These checks depend on SQLGlot and PostgreSQL reading a query the same way, and differences have been found before.
+That is why the database role must not be able to read or change more than the questions need.
 
 Evidence: `tests/test_safety.py` (including CTE shadowing cases), plus the CTE cases in
 `tests/test_uploads_postgres.py` and `tests/test_sources_postgres.py`.

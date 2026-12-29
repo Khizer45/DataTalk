@@ -61,10 +61,13 @@ def execute_read_query(sql: str, search_path: str | None = None, engine: Engine 
     try:
         with (engine or get_engine()).connect() as connection:
             connection.exec_driver_sql("SET TRANSACTION READ ONLY")
+            # The validator reads a backslash in a plain string as an ordinary character; old databases may not.
+            connection.exec_driver_sql("SET LOCAL standard_conforming_strings = on")
             connection.exec_driver_sql(f"SET LOCAL statement_timeout = {int(settings.statement_timeout_ms)}")
             if search_path is not None:
                 connection.exec_driver_sql(f"SET LOCAL search_path TO {search_path}")
-            result = connection.execute(text(sql))
+            # Sent exactly as it was checked: text() would change :name and \: in it, and parameters would change %.
+            result = connection.exec_driver_sql(sql, execution_options={"no_parameters": True})
             return [dict(row) for row in result.mappings().all()]
     finally:
         _query_slots.release()

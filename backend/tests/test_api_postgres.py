@@ -1,13 +1,15 @@
 """End-to-end checks against a real PostgreSQL database (skipped unless TEST_DATABASE_URL is set)."""
 import json
+import os
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import create_engine, text
 
 from app import evaluation, main
-from app.database import get_engine
+from app.database import execute_read_query, get_engine
 from app.rules import SAMPLE_QUESTIONS
 from app.limits import RateLimiter
+from app.safety import validate_read_query
 
 
 def test_query_role_is_read_only_and_not_a_superuser(database):
@@ -66,7 +68,7 @@ def test_rate_limit(client, monkeypatch):
 
 def test_every_evaluation_reference_query_runs(database):
     cases = json.loads((evaluation.EVAL_DIR / "cases.json").read_text())["cases"]
-    allowed = [table["name"] for table in evaluation.get_tables()]
+    allowed = evaluation.columns_by_table(evaluation.get_tables())
     for case in cases:
         for sql in [case.get("sql"), *case.get("alt_sql", [])]:
             if sql:
@@ -80,3 +82,32 @@ def test_scoring_gives_full_marks_to_the_reference_answers(database, model):
     model.update({case["question"]: case["sql"] for case in cases})
     summary = evaluation.run_evaluation(cases)["summary"]
     assert summary["execution_accuracy"] == 1.0 and summary["retry_rate"] == 0
+
+
+def test_a_backslash_in_a_string_is_an_ordinary_character(database):
+    # The validator relies on it. A database can be set to read it as an escape, which would move the string's end.
+    engine = create_engine(os.environ["TEST_DATABASE_URL"],
+                           connect_args={"options": "-c standard_conforming_strings=off"})
+    try:
+        assert execute_read_query("SELECT 'a\\' AS a, ' AS b' AS c", engine=engine) == [{"a": "a\\", "c": " AS b"}]
+    finally:
+        engine.dispose()
+
+
+def test_rows_with_ties_are_capped_too(database):
+    allowed = evaluation.columns_by_table(evaluation.get_tables())
+    for limit, rows in (("FETCH FIRST 1 ROWS WITH TIES", 10), ("FETCH FIRST ROW ONLY", 1), ("LIMIT (SELECT 5)", 5)):
+        sql = validate_read_query(f"SELECT id FROM orders ORDER BY status {limit}", allowed, 10)
+        assert len(execute_read_query(sql)) == rows
+
+
+def test_sql_reaches_postgresql_exactly_as_it_was_checked(database):
+    sql = r"SELECT ':name \: 100% %s' AS a, 7 % 4 AS b"
+    assert execute_read_query(sql) == [{"a": r":name \: 100% %s", "b": 3}]
+
+
+def test_a_column_that_does_not_exist_is_reported_as_such(client, model):
+    for sql in ("SELECT c.phone FROM customers c", "SELECT phone FROM customers"):  # found by the validator, by PostgreSQL
+        model["What are the phone numbers?"] = sql
+        response = client.post("/api/query", json={"question": "What are the phone numbers?"})
+        assert response.status_code == 422 and "referred to a column that doesn't exist" in response.json()["detail"]

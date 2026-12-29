@@ -18,6 +18,7 @@ from decimal import Decimal, InvalidOperation
 from functools import partial
 
 from .config import settings
+from .safety import FUNCTIONS_WITHOUT_PARENTHESES
 
 # SQL type for each inferred column type. Only these fixed names ever reach CREATE TABLE.
 SQL_TYPES = {"integer": "bigint", "decimal": "numeric", "boolean": "boolean", "date": "date",
@@ -37,7 +38,7 @@ _RESERVED = {"all", "and", "any", "as", "asc", "case", "check", "column", "const
              "desc", "distinct", "do", "else", "end", "false", "for", "foreign", "from", "grant", "group", "having",
              "in", "into", "is", "join", "limit", "not", "null", "offset", "on", "or", "order", "primary",
              "references", "select", "table", "then", "to", "true", "union", "unique", "user", "using", "when",
-             "where", "with"}
+             "where", "with"} | FUNCTIONS_WITHOUT_PARENTHESES
 
 
 class CsvImportError(ValueError):
