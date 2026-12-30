@@ -312,3 +312,7 @@ Each option is a complete question: send it as the next `question` (about the sa
 - Databases are connected by whoever runs DataTalk, through environment variables; visitors cannot connect their own from the browser. Without an access key, a connected database can be queried by anyone who can open the app. AI-mode accuracy on connected databases has not been measured.
 - Column review cannot split or merge columns, and only reads `.` as the decimal point (`1.234,5` stays text).
 - CSV download contains the rows shown on screen (at most 100 per question), not the full table.
+
+## License
+
+DataTalk is released under the [MIT License](LICENSE).
